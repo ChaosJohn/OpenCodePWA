@@ -24,7 +24,7 @@ export function TodoPanel({ sessionId }: { sessionId: string }) {
   const todos = useTodoStore((s) => selectTodos(sessionId, s.todos))
   const loading = useTodoStore((s) => s.loading[sessionId] ?? false)
   const load = useTodoStore((s) => s.load)
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(false)
 
   useEffect(() => {
     if (sessionId) void load(sessionId)

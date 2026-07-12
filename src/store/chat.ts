@@ -13,7 +13,6 @@ interface ChatStore {
   sending: Record<string, boolean>
   load: (sessionId: string) => Promise<void>
   loadOlder: (sessionId: string) => Promise<void>
-  loadAll: (sessionId: string) => Promise<void>
   send: (sessionId: string, text: string, opts?: { agent?: string; providerID?: string; modelID?: string }) => Promise<void>
   abort: (sessionId: string) => Promise<void>
   applyEvent: (event: OpenCodeEvent) => void
@@ -87,8 +86,6 @@ function genId(): string {
 
 const PAGE_SIZE = 5
 
-export const MESSAGE_PAGE_SIZE = PAGE_SIZE
-
 export const useChatStore = create<ChatStore>((set, get) => ({
   messages: {},
   cursors: {},
@@ -109,6 +106,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       set((s) => ({
         messages: { ...s.messages, [sessionId]: asc },
         cursors: { ...s.cursors, [sessionId]: cursor?.next },
+        loadedAll: { ...s.loadedAll, [sessionId]: asc.length < PAGE_SIZE },
         loading: { ...s.loading, [sessionId]: false },
       }))
     } catch (e) {
@@ -119,34 +117,33 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     const api = useConnectionStore.getState().api
     const workspace = useConnectionStore.getState().workspace ?? null
     if (!api) return
+    if (get().loadedAll[sessionId]) return
     const cur = get().cursors[sessionId]
-    if (!cur) return
+    const current = get().messages[sessionId] ?? []
     set((s) => ({ loadingOlder: { ...s.loadingOlder, [sessionId]: true } }))
     try {
-      const { messages, cursor } = await api.getMessages(sessionId, workspace, { cursor: cur, limit: PAGE_SIZE })
-      const asc = [...messages].reverse()
-      set((s) => ({
-        messages: { ...s.messages, [sessionId]: [...asc, ...(s.messages[sessionId] ?? [])] },
-        cursors: { ...s.cursors, [sessionId]: cursor?.next },
-        loadingOlder: { ...s.loadingOlder, [sessionId]: false },
-      }))
-    } catch (e) {
-      set((s) => ({ error: { ...s.error, [sessionId]: e instanceof Error ? e.message : String(e) }, loadingOlder: { ...s.loadingOlder, [sessionId]: false } }))
-    }
-  },
-  loadAll: async (sessionId) => {
-    const api = useConnectionStore.getState().api
-    const workspace = useConnectionStore.getState().workspace ?? null
-    if (!api) return
-    set((s) => ({ loadingOlder: { ...s.loadingOlder, [sessionId]: true } }))
-    try {
-      const { messages } = await api.getMessages(sessionId, workspace)
-      set((s) => ({
-        messages: { ...s.messages, [sessionId]: messages },
-        cursors: { ...s.cursors, [sessionId]: undefined },
-        loadedAll: { ...s.loadedAll, [sessionId]: true },
-        loadingOlder: { ...s.loadingOlder, [sessionId]: false },
-      }))
+      if (cur) {
+        const { messages, cursor } = await api.getMessages(sessionId, workspace, { cursor: cur, limit: PAGE_SIZE })
+        const asc = [...messages].reverse()
+        const noNew = asc.length === 0 || asc.every((m) => current.some((c) => c.info.id === m.info.id))
+        set((s) => ({
+          messages: { ...s.messages, [sessionId]: [...asc, ...current] },
+          cursors: { ...s.cursors, [sessionId]: cursor?.next },
+          loadedAll: { ...s.loadedAll, [sessionId]: noNew || !cursor?.next },
+          loadingOlder: { ...s.loadingOlder, [sessionId]: false },
+        }))
+      } else {
+        const limit = current.length + PAGE_SIZE
+        const { messages } = await api.getMessages(sessionId, workspace, { limit })
+        const existingIds = new Set(current.map((m) => m.info.id))
+        const older = messages.filter((m) => !existingIds.has(m.info.id))
+        const noMore = older.length === 0 || messages.length < limit
+        set((s) => ({
+          messages: { ...s.messages, [sessionId]: [...older, ...current] },
+          loadedAll: { ...s.loadedAll, [sessionId]: noMore },
+          loadingOlder: { ...s.loadingOlder, [sessionId]: false },
+        }))
+      }
     } catch (e) {
       set((s) => ({ error: { ...s.error, [sessionId]: e instanceof Error ? e.message : String(e) }, loadingOlder: { ...s.loadingOlder, [sessionId]: false } }))
     }

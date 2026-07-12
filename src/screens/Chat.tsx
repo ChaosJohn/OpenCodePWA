@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import type { MessageWrapperDto } from "@/lib/types"
-import { useChatStore, MESSAGE_PAGE_SIZE } from "@/store/chat"
+import { useChatStore } from "@/store/chat"
 import { getApi, getWorkspace, useConnectionStore } from "@/store/connection"
 import { useSettingsStore } from "@/store/settings"
 import { selectSessionStatus, useSessionStore } from "@/store/session"
@@ -40,11 +40,9 @@ export function ChatScreen() {
   const sending = useChatStore((s) => s.sending[id] ?? false)
   const error = useChatStore((s) => s.error[id] ?? null)
   const loading = useChatStore((s) => s.loading[id] ?? false)
-  const olderCursor = useChatStore((s) => s.cursors[id])
   const loadedAll = useChatStore((s) => s.loadedAll[id] ?? false)
   const loadingOlder = useChatStore((s) => s.loadingOlder[id] ?? false)
   const loadOlder = useChatStore((s) => s.loadOlder)
-  const loadAll = useChatStore((s) => s.loadAll)
   const statuses = useSessionStore((s) => s.statuses)
   const sessions = useSessionStore((s) => s.sessions)
   const refreshSessions = useSessionStore((s) => s.refresh)
@@ -57,6 +55,7 @@ export function ChatScreen() {
   const [toast, setToast] = useState<string | null>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const prevScrollHeightRef = useRef(0)
   const session = sessions.find((s) => s.id === id)
   const status = selectSessionStatus(id, statuses)
   const busy = sending || status?.type === "busy"
@@ -79,6 +78,29 @@ export function ChatScreen() {
       bottomRef.current?.scrollIntoView({ block: "end" })
     }
   }, [lastId])
+
+  useEffect(() => {
+    const el = scrollerRef.current
+    if (!el || prevScrollHeightRef.current === 0) return
+    const diff = el.scrollHeight - prevScrollHeightRef.current
+    if (diff > 0) el.scrollTop = diff
+    prevScrollHeightRef.current = 0
+  }, [messages.length])
+
+  useEffect(() => {
+    const scroller = scrollerRef.current
+    if (!scroller) return
+    const onScroll = () => {
+      const el = scrollerRef.current
+      if (!el) return
+      if (el.scrollTop <= 0 && !loadingOlder && !loadedAll && messages.length > 0) {
+        prevScrollHeightRef.current = el.scrollHeight
+        void loadOlder(id)
+      }
+    }
+    scroller.addEventListener("scroll", onScroll, { passive: true })
+    return () => scroller.removeEventListener("scroll", onScroll)
+  }, [loadingOlder, loadedAll, messages.length, loadOlder, id])
 
   function flash(msg: string) {
     setToast(msg)
@@ -206,17 +228,9 @@ export function ChatScreen() {
           <Empty>Start the conversation below.</Empty>
         ) : (
           <div className="oc-chat-list">
-            {olderCursor ? (
+            {loadingOlder ? (
               <div style={{ display: "flex", justifyContent: "center", padding: "var(--oc-space-3)" }}>
-                <Button onClick={() => void loadOlder(id)} disabled={loadingOlder}>
-                  {loadingOlder ? <><StatusDot kind="busy" /> Loading…</> : "Load earlier messages"}
-                </Button>
-              </div>
-            ) : !loadedAll && messages.length === MESSAGE_PAGE_SIZE ? (
-              <div style={{ display: "flex", justifyContent: "center", padding: "var(--oc-space-3)" }}>
-                <Button onClick={() => void loadAll(id)} disabled={loadingOlder}>
-                  {loadingOlder ? <><StatusDot kind="busy" /> Loading…</> : "Load all history"}
-                </Button>
+                <StatusDot kind="busy" /> <span className="oc-muted">Loading older messages…</span>
               </div>
             ) : null}
             {messages.map((m) => (
