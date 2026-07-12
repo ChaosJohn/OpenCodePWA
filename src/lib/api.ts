@@ -168,8 +168,16 @@ export class OpenCodeApi {
     return this.req<import("./types").TodoDto[]>(`session/${encodeURIComponent(id)}/todo`, { query: { directory } })
   }
 
-  getMessages(sessionId: string, directory: string | null, limit?: number): Promise<MessageWrapperDto[]> {
-    return this.req<MessageWrapperDto[]>(`session/${encodeURIComponent(sessionId)}/message`, { query: { directory, limit } })
+  private normalizeMessages(raw: unknown): { messages: MessageWrapperDto[]; cursor?: { previous?: string; next?: string } } {
+    if (raw == null) return { messages: [], cursor: undefined }
+    if (Array.isArray(raw)) return { messages: raw as MessageWrapperDto[], cursor: undefined }
+    const env = raw as { data?: MessageWrapperDto[]; cursor?: { previous?: string; next?: string } }
+    return { messages: env.data ?? [], cursor: env.cursor }
+  }
+
+  getMessages(sessionId: string, directory: string | null, opts: { limit?: number; cursor?: string } = {}): Promise<{ messages: MessageWrapperDto[]; cursor?: { previous?: string; next?: string } }> {
+    const enc = encodeURIComponent(sessionId)
+    return this.req<unknown>(`session/${enc}/message`, { query: { directory, limit: opts.limit } }).then((r) => this.normalizeMessages(r))
   }
   sendMessageAsync(sessionId: string, body: SendMessageRequest, directory: string | null): Promise<void> {
     return this.req<void>(`session/${encodeURIComponent(sessionId)}/prompt_async`, {

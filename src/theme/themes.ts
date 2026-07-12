@@ -47,6 +47,16 @@ function kebab(token: string): string {
   return token.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase()
 }
 
+const TOKEN_ALIAS: Record<string, string> = {
+  background: "bg",
+  backgroundPanel: "bg-panel",
+  backgroundElement: "bg-element",
+}
+
+function cssVarName(token: string): string {
+  return `--oc-${kebab(TOKEN_ALIAS[token] ?? token)}`
+}
+
 function resolveValue(ref: string, defs: Record<string, string>, seen: Set<string>): string {
   if (ref.startsWith("#")) return ref
   if (seen.has(ref)) return ref
@@ -62,7 +72,7 @@ export function applyTheme(def: ThemeDef, mode: "dark" | "light", oledBlack = fa
   for (const [token, value] of Object.entries(def.theme)) {
     const ref = typeof value === "string" ? value : value[mode]
     const resolved = ref ? resolveValue(ref, def.defs, new Set()) : ""
-    vars[`--oc-${kebab(token)}`] = resolved
+    vars[cssVarName(token)] = resolved
   }
   for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v)
   if (oledBlack && mode === "dark") {

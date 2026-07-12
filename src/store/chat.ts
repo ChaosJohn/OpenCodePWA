@@ -5,10 +5,15 @@ import { useConnectionStore } from "./connection"
 
 interface ChatStore {
   messages: Record<string, MessageWrapperDto[]>
+  cursors: Record<string, string | undefined>
+  loadedAll: Record<string, boolean>
+  loadingOlder: Record<string, boolean>
   loading: Record<string, boolean>
   error: Record<string, string | null>
   sending: Record<string, boolean>
   load: (sessionId: string) => Promise<void>
+  loadOlder: (sessionId: string) => Promise<void>
+  loadAll: (sessionId: string) => Promise<void>
   send: (sessionId: string, text: string, opts?: { agent?: string; providerID?: string; modelID?: string }) => Promise<void>
   abort: (sessionId: string) => Promise<void>
   applyEvent: (event: OpenCodeEvent) => void
@@ -80,8 +85,15 @@ function genId(): string {
   return `web_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
 }
 
-export const useChatStore = create<ChatStore>((set) => ({
+const PAGE_SIZE = 5
+
+export const MESSAGE_PAGE_SIZE = PAGE_SIZE
+
+export const useChatStore = create<ChatStore>((set, get) => ({
   messages: {},
+  cursors: {},
+  loadedAll: {},
+  loadingOlder: {},
   loading: {},
   error: {},
   sending: {},
@@ -92,10 +104,51 @@ export const useChatStore = create<ChatStore>((set) => ({
     if (!api) return
     set((s) => ({ loading: { ...s.loading, [sessionId]: true }, error: { ...s.error, [sessionId]: null } }))
     try {
-      const msgs = await api.getMessages(sessionId, workspace)
-      set((s) => ({ messages: { ...s.messages, [sessionId]: msgs ?? emptySession() }, loading: { ...s.loading, [sessionId]: false } }))
+      const { messages, cursor } = await api.getMessages(sessionId, workspace, { limit: PAGE_SIZE })
+      const asc = cursor ? [...messages].reverse() : messages
+      set((s) => ({
+        messages: { ...s.messages, [sessionId]: asc },
+        cursors: { ...s.cursors, [sessionId]: cursor?.next },
+        loading: { ...s.loading, [sessionId]: false },
+      }))
     } catch (e) {
       set((s) => ({ error: { ...s.error, [sessionId]: e instanceof Error ? e.message : String(e) }, loading: { ...s.loading, [sessionId]: false } }))
+    }
+  },
+  loadOlder: async (sessionId) => {
+    const api = useConnectionStore.getState().api
+    const workspace = useConnectionStore.getState().workspace ?? null
+    if (!api) return
+    const cur = get().cursors[sessionId]
+    if (!cur) return
+    set((s) => ({ loadingOlder: { ...s.loadingOlder, [sessionId]: true } }))
+    try {
+      const { messages, cursor } = await api.getMessages(sessionId, workspace, { cursor: cur, limit: PAGE_SIZE })
+      const asc = [...messages].reverse()
+      set((s) => ({
+        messages: { ...s.messages, [sessionId]: [...asc, ...(s.messages[sessionId] ?? [])] },
+        cursors: { ...s.cursors, [sessionId]: cursor?.next },
+        loadingOlder: { ...s.loadingOlder, [sessionId]: false },
+      }))
+    } catch (e) {
+      set((s) => ({ error: { ...s.error, [sessionId]: e instanceof Error ? e.message : String(e) }, loadingOlder: { ...s.loadingOlder, [sessionId]: false } }))
+    }
+  },
+  loadAll: async (sessionId) => {
+    const api = useConnectionStore.getState().api
+    const workspace = useConnectionStore.getState().workspace ?? null
+    if (!api) return
+    set((s) => ({ loadingOlder: { ...s.loadingOlder, [sessionId]: true } }))
+    try {
+      const { messages } = await api.getMessages(sessionId, workspace)
+      set((s) => ({
+        messages: { ...s.messages, [sessionId]: messages },
+        cursors: { ...s.cursors, [sessionId]: undefined },
+        loadedAll: { ...s.loadedAll, [sessionId]: true },
+        loadingOlder: { ...s.loadingOlder, [sessionId]: false },
+      }))
+    } catch (e) {
+      set((s) => ({ error: { ...s.error, [sessionId]: e instanceof Error ? e.message : String(e) }, loadingOlder: { ...s.loadingOlder, [sessionId]: false } }))
     }
   },
   send: async (sessionId, text, opts) => {

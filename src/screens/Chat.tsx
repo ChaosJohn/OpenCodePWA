@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import type { MessageWrapperDto } from "@/lib/types"
-import { useChatStore } from "@/store/chat"
+import { useChatStore, MESSAGE_PAGE_SIZE } from "@/store/chat"
 import { getApi, getWorkspace, useConnectionStore } from "@/store/connection"
 import { useSettingsStore } from "@/store/settings"
 import { selectSessionStatus, useSessionStore } from "@/store/session"
+import { useTabsStore } from "@/store/tabs"
 import { Button, Empty, StatusDot, TopBar, type DotKind } from "@/components/tui"
 import { IconAbort, IconBack, IconDiff, IconMore, IconSend, IconShare } from "@/components/tui/icons"
 import { Menu } from "@/components/tui/Menu"
@@ -39,11 +40,18 @@ export function ChatScreen() {
   const sending = useChatStore((s) => s.sending[id] ?? false)
   const error = useChatStore((s) => s.error[id] ?? null)
   const loading = useChatStore((s) => s.loading[id] ?? false)
+  const olderCursor = useChatStore((s) => s.cursors[id])
+  const loadedAll = useChatStore((s) => s.loadedAll[id] ?? false)
+  const loadingOlder = useChatStore((s) => s.loadingOlder[id] ?? false)
+  const loadOlder = useChatStore((s) => s.loadOlder)
+  const loadAll = useChatStore((s) => s.loadAll)
   const statuses = useSessionStore((s) => s.statuses)
   const sessions = useSessionStore((s) => s.sessions)
   const refreshSessions = useSessionStore((s) => s.refresh)
   const api = useConnectionStore((s) => s.api)
   const enterToSend = useSettingsStore((s) => s.enterToSend)
+  const chatTab = useTabsStore((s) => s.tabs.find((t) => t.type === "chat" && t.path === `/chat/${id}`))
+  const updateByPath = useTabsStore((s) => s.updateByPath)
 
   const [input, setInput] = useState("")
   const [toast, setToast] = useState<string | null>(null)
@@ -58,8 +66,19 @@ export function ChatScreen() {
   }, [id, load])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: "end" })
-  }, [messages])
+    if (!session?.title || !chatTab) return
+    const newTitle = session.title.length > 32 ? session.title.slice(0, 30) + "…" : session.title
+    if (chatTab.title !== newTitle) updateByPath(`/chat/${id}`, { title: newTitle })
+  }, [session?.title, chatTab, updateByPath, id])
+
+  const lastId = messages[messages.length - 1]?.info.id
+  const lastIdRef = useRef<string | undefined>(lastId)
+  useEffect(() => {
+    if (lastIdRef.current !== lastId) {
+      lastIdRef.current = lastId
+      bottomRef.current?.scrollIntoView({ block: "end" })
+    }
+  }, [lastId])
 
   function flash(msg: string) {
     setToast(msg)
@@ -187,6 +206,19 @@ export function ChatScreen() {
           <Empty>Start the conversation below.</Empty>
         ) : (
           <div className="oc-chat-list">
+            {olderCursor ? (
+              <div style={{ display: "flex", justifyContent: "center", padding: "var(--oc-space-3)" }}>
+                <Button onClick={() => void loadOlder(id)} disabled={loadingOlder}>
+                  {loadingOlder ? <><StatusDot kind="busy" /> Loading…</> : "Load earlier messages"}
+                </Button>
+              </div>
+            ) : !loadedAll && messages.length === MESSAGE_PAGE_SIZE ? (
+              <div style={{ display: "flex", justifyContent: "center", padding: "var(--oc-space-3)" }}>
+                <Button onClick={() => void loadAll(id)} disabled={loadingOlder}>
+                  {loadingOlder ? <><StatusDot kind="busy" /> Loading…</> : "Load all history"}
+                </Button>
+              </div>
+            ) : null}
             {messages.map((m) => (
               <MessageView key={m.info.id} wrapper={m} />
             ))}

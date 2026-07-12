@@ -1,14 +1,17 @@
 import "@xterm/xterm/css/xterm.css"
 import { useEffect, useRef, useState } from "react"
+import { useNavigate, useParams } from "react-router-dom"
 import { Terminal } from "@xterm/xterm"
 import { FitAddon } from "@xterm/addon-fit"
 import { useConnectionStore, getApi, getWorkspace } from "@/store/connection"
+import { useTabsStore } from "@/store/tabs"
 import { PtyWsClient, type PtyWsState } from "@/lib/pty-ws"
 import { Button, Empty, StatusDot, TopBar } from "@/components/tui"
 import { IconPlus, IconRefresh, IconTrash } from "@/components/tui/icons"
 import type { PtyDto } from "@/lib/types"
 
-function PtyTerminal({ ptyId, onClose }: { ptyId: string; onClose: () => void }) {
+function PtyTerminal({ ptyId }: { ptyId: string }) {
+  const navigate = useNavigate()
   const containerRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const wsRef = useRef<PtyWsClient | null>(null)
@@ -57,10 +60,6 @@ function PtyTerminal({ ptyId, onClose }: { ptyId: string; onClose: () => void })
         fit.fit()
         const { cols, rows } = term
         resizePty(cols, rows)
-        if (import.meta.env.DEV) {
-          // eslint-disable-next-line no-console
-          console.log("[pty-term] fit cols=%d rows=%d containerW=%d", cols, rows, container.clientWidth)
-        }
       } catch { /* ignore */ }
     }
     const raf = requestAnimationFrame(doFit)
@@ -84,26 +83,56 @@ function PtyTerminal({ ptyId, onClose }: { ptyId: string; onClose: () => void })
     }
   }, [ptyId, config])
 
+  async function deletePty() {
+    if (!confirm("Delete this terminal session?")) return
+    const api = getApi()
+    try {
+      await api?.deletePtySession(ptyId)
+    } catch { /* ignore */ }
+    const store = useTabsStore.getState()
+    const tab = store.tabs.find((t) => t.path === `/terminal/${ptyId}`)
+    if (tab) {
+      store.close(tab.id)
+      const next = useTabsStore.getState().tabs.find((t) => t.id === useTabsStore.getState().activeId)
+      if (next && next.path !== `/terminal/${ptyId}`) navigate(next.path)
+    } else {
+      navigate("/terminal")
+    }
+  }
+
   const dot: PtyWsState = state
   const dotKind = dot === "open" ? "idle" : dot === "connecting" ? "busy" : dot === "error" ? "error" : "disconnected"
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, width: "100%" }}>
-      <div className="oc-row" style={{ padding: "var(--oc-space-2) var(--oc-space-3)", gap: "var(--oc-space-3)", borderBottom: "1px solid var(--oc-border)", flex: "0 0 auto" }}>
-        <StatusDot kind={dotKind} />
-        <span className="oc-muted" style={{ fontSize: 11 }}>{ptyId.slice(0, 8)} · {state}</span>
-        <Button style={{ height: 24, padding: "0 8px", marginLeft: "auto" }} onClick={onClose}>Close</Button>
+    <>
+      <TopBar
+        title={`Term · ${ptyId.slice(0, 8)}`}
+        right={
+          <>
+            <Button onClick={() => navigate("/terminal")}>List</Button>
+            <Button variant="danger" onClick={() => void deletePty()} aria-label="Delete"><IconTrash /></Button>
+          </>
+        }
+      />
+      <div className="oc-content" style={{ padding: 0, overflow: "hidden" }}>
+        <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, width: "100%" }}>
+          <div className="oc-row" style={{ padding: "var(--oc-space-2) var(--oc-space-3)", gap: "var(--oc-space-3)", borderBottom: "1px solid var(--oc-border)", flex: "0 0 auto" }}>
+            <StatusDot kind={dotKind} />
+            <span className="oc-muted" style={{ fontSize: 11 }}>{ptyId.slice(0, 8)} · {state}</span>
+          </div>
+          <div ref={containerRef} style={{ flex: "1 1 auto", minHeight: 0, width: "100%", background: "#11111b", overflow: "hidden" }} />
+        </div>
       </div>
-      <div ref={containerRef} style={{ flex: "1 1 auto", minHeight: 0, width: "100%", background: "#11111b", overflow: "hidden" }} />
-    </div>
+    </>
   )
 }
 
 export function TerminalScreen() {
+  const { ptyId } = useParams<{ ptyId: string }>()
+  const navigate = useNavigate()
   const api = useConnectionStore((s) => s.api)
   const workspace = useConnectionStore((s) => s.workspace)
   const [ptys, setPtys] = useState<PtyDto[] | null>(null)
-  const [selected, setSelected] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [command, setCommand] = useState("/bin/bash")
   const [creating, setCreating] = useState(false)
@@ -125,8 +154,7 @@ export function TerminalScreen() {
     setError(null)
     try {
       const p = await api.createPtySession({ command: command.trim() || "/bin/bash", args: [], cwd: getWorkspace() || ".", title: `term ${new Date().toLocaleTimeString()}` })
-      refresh()
-      setSelected(p.id)
+      navigate(`/terminal/${p.id}`)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -139,22 +167,17 @@ export function TerminalScreen() {
     if (!confirm("Delete this terminal session?")) return
     try {
       await api.deletePtySession(id)
-      if (selected === id) setSelected(null)
+      const store = useTabsStore.getState()
+      const tab = store.tabs.find((t) => t.path === `/terminal/${id}`)
+      if (tab) store.close(tab.id)
       refresh()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
   }
 
-  if (selected) {
-    return (
-      <>
-        <TopBar title="Terminal" right={<Button onClick={() => setSelected(null)}>List</Button>} />
-        <div className="oc-content" style={{ padding: 0, overflow: "hidden" }}>
-          <PtyTerminal ptyId={selected} onClose={() => setSelected(null)} />
-        </div>
-      </>
-    )
+  if (ptyId) {
+    return <PtyTerminal ptyId={ptyId} />
   }
 
   return (
@@ -172,7 +195,7 @@ export function TerminalScreen() {
               <Button variant="primary" onClick={() => create()} disabled={creating}><IconPlus /> New</Button>
             </div>
             <p className="oc-muted" style={{ fontSize: 11, marginTop: "var(--oc-space-2)" }}>
-              Runs on the server at workspace <code>{getWorkspace() || "(server root)"}</code>. Cross-origin terminals are routed through the dev/preview WS proxy with auth injected; production needs a WS-capable reverse proxy.
+              Runs on the server at workspace <code>{getWorkspace() || "(server root)"}</code>. Each terminal opens in its own tab. Cross-origin terminals are routed through the dev/preview WS proxy with auth injected; production needs a WS-capable reverse proxy.
             </p>
           </div>
 
@@ -186,7 +209,7 @@ export function TerminalScreen() {
             <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
               {ptys.map((p) => (
                 <li key={p.id} style={{ borderBottom: "1px solid var(--oc-border)" }}>
-                  <div className="oc-row clickable" style={{ padding: "var(--oc-space-3) var(--oc-space-4)", gap: "var(--oc-space-3)" }} onClick={() => setSelected(p.id)}>
+                  <div className="oc-row clickable" style={{ padding: "var(--oc-space-3) var(--oc-space-4)", gap: "var(--oc-space-3)" }} onClick={() => navigate(`/terminal/${p.id}`)}>
                     <StatusDot kind={p.status === "connected" ? "idle" : "muted"} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div>{p.title}</div>

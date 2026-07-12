@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react"
+import { useState, type ButtonHTMLAttributes, type ReactNode } from "react"
 import { IconChevronRight } from "./icons"
 
 export type DotKind = "idle" | "busy" | "input" | "error" | "muted" | "disconnected"
@@ -132,12 +132,43 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
   )
 }
 
-export function Section({ title, children, desc }: { title: string; children: ReactNode; desc?: string }) {
+export function Section({ title, children, desc, collapsible, defaultOpen }: {
+  title: string
+  children: ReactNode
+  desc?: string
+  collapsible?: boolean
+  defaultOpen?: boolean
+}) {
+  const [open, setOpen] = useState(collapsible ? (defaultOpen ?? false) : true)
+  const [everOpened, setEverOpened] = useState(open)
+  if (!collapsible) {
+    return (
+      <section className="oc-panel" style={{ padding: "var(--oc-space-4)" }}>
+        <strong style={{ display: "block", marginBottom: "var(--oc-space-2)" }}>{title}</strong>
+        {desc ? <p className="oc-muted" style={{ fontSize: 12, margin: "0 0 var(--oc-space-3)" }}>{desc}</p> : null}
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--oc-space-3)" }}>{children}</div>
+      </section>
+    )
+  }
+  const toggle = () => {
+    setOpen((v) => {
+      const n = !v
+      if (n) setEverOpened(true)
+      return n
+    })
+  }
   return (
     <section className="oc-panel" style={{ padding: "var(--oc-space-4)" }}>
-      <strong style={{ display: "block", marginBottom: "var(--oc-space-2)" }}>{title}</strong>
-      {desc ? <p className="oc-muted" style={{ fontSize: 12, margin: "0 0 var(--oc-space-3)" }}>{desc}</p> : null}
-      <div style={{ display: "flex", flexDirection: "column", gap: "var(--oc-space-3)" }}>{children}</div>
+      <div className="oc-row clickable" style={{ alignItems: "center", gap: "var(--oc-space-2)" }} onClick={toggle} role="button">
+        <IconChevronRight width={14} height={14} style={{ flex: "0 0 auto", color: "var(--oc-text-muted)", transform: open ? "rotate(90deg)" : "none", transition: "transform 0.12s" }} />
+        <strong style={{ flex: 1, minWidth: 0 }}>{title}</strong>
+      </div>
+      {everOpened ? (
+        <div style={{ display: open ? "flex" : "none", flexDirection: "column", gap: "var(--oc-space-3)", marginTop: "var(--oc-space-3)" }}>
+          {desc ? <p className="oc-muted" style={{ fontSize: 12, margin: 0 }}>{desc}</p> : null}
+          {children}
+        </div>
+      ) : null}
     </section>
   )
 }

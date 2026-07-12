@@ -4,6 +4,7 @@ import { useConnectionStore } from "@/store/connection"
 import { useSettingsStore, type ToolWidgetState } from "@/store/settings"
 import { useTheme } from "@/theme/ThemeContext"
 import { Banner, Button, Field, Segmented, Section, StatusDot, Stepper, Toggle, TopBar, type DotKind } from "@/components/tui"
+import { ProvidersPanel } from "@/screens/Providers"
 
 const STATUS_LEGEND: { kind: DotKind; label: string; desc: string }[] = [
   { kind: "idle", label: "Connected / idle", desc: "Server reachable; session not running." },
@@ -44,7 +45,7 @@ export function SettingsScreen() {
                 Status: <StatusDot kind={status.state === "connected" ? "idle" : status.state === "connecting" ? "busy" : status.state === "error" ? "error" : "disconnected"} /> {status.state}
               </div>
             </div>
-            <div className="oc-row">
+            <div className="oc-row" style={{ flexWrap: "wrap" }}>
               <Button onClick={() => reconnect()}>Reconnect</Button>
               <Button onClick={() => setEditing(true)}>Edit…</Button>
               <Button
@@ -120,6 +121,10 @@ export function SettingsScreen() {
             {s.autoReconnect ? (
               <Stepper label="Reconnect timeout" value={s.reconnectTimeout} min={15} max={120} step={5} unit="s" onChange={(v) => s.set("reconnectTimeout", v)} />
             ) : null}
+          </Section>
+
+          <Section title="Providers & Agents" desc="Read-only view of configured providers, models, and agents. Editing lives in the OpenCode config on the server." collapsible defaultOpen={false}>
+            <ProvidersPanel />
           </Section>
 
           <Section title="Notifications" desc="Browser notifications for background events. Requires notification permission.">

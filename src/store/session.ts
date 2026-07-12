@@ -38,30 +38,57 @@ export const useSessionStore = create<SessionStore>((set) => ({
     if (!api) return
     set({ loading: true, error: null })
     try {
-      const [sessions, statuses] = await Promise.all([
-        api.listSessions(workspace, {}),
-        api.getSessionStatuses(workspace),
-      ])
+      let sessions: SessionDto[]
+      let statuses: Record<string, SessionStatusDto>
+      if (workspace) {
+        ;[sessions, statuses] = await Promise.all([
+          api.listSessions(workspace, {}),
+          api.getSessionStatuses(workspace),
+        ])
+      } else {
+        const projects = await api.listProjects()
+        const dirs = projects.map((p) => p.worktree).filter((d): d is string => Boolean(d))
+        const results = await Promise.all(
+          dirs.map((d) =>
+            Promise.all([api.listSessions(d, {}), api.getSessionStatuses(d)]).catch(() => [[], {}] as [SessionDto[], Record<string, SessionStatusDto>]),
+          ),
+        )
+        const sessionMap = new Map<string, SessionDto>()
+        const statusMap: Record<string, SessionStatusDto> = {}
+        for (const [s, st] of results) {
+          for (const sess of s) sessionMap.set(sess.id, sess)
+          Object.assign(statusMap, st)
+        }
+        sessions = [...sessionMap.values()].sort((a, b) => (b.time.updated ?? b.time.created) - (a.time.updated ?? a.time.created))
+        statuses = statusMap
+      }
       set({ sessions, statuses, loading: false })
     } catch (e) {
       set({ error: e instanceof Error ? e.message : String(e), loading: false })
     }
   },
   applyEvent: (event) => {
+    const ws = useConnectionStore.getState().workspace ?? null
+    const inScope = (dir: string | null): boolean => ws === null || dir === ws
     switch (event.type) {
       case "session.created":
+        if (!inScope(event.directory)) return
         set((s) => ({ sessions: [event.session, ...s.sessions].filter((v, i, a) => a.findIndex((x) => x.id === v.id) === i) }))
         break
       case "session.updated":
+        if (!inScope(event.directory)) return
         set((s) => ({ sessions: s.sessions.map((x) => (x.id === event.session.id ? event.session : x)) }))
         break
       case "session.deleted":
+        if (!inScope(event.directory)) return
         set((s) => ({ sessions: s.sessions.filter((x) => x.id !== event.session.id) }))
         break
       case "session.status":
+        if (!inScope(event.directory)) return
         set((s) => ({ statuses: { ...s.statuses, [event.sessionID]: event.status } }))
         break
       case "session.idle":
+        if (!inScope(event.directory)) return
         set((s) => ({ statuses: { ...s.statuses, [event.sessionID]: { type: "idle" } } }))
         break
       default:

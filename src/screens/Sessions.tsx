@@ -4,7 +4,8 @@ import { useConnectionStore } from "@/store/connection"
 import { selectSessionStatus, useSessionStore } from "@/store/session"
 import { getApi, getWorkspace } from "@/store/connection"
 import { Button, Empty, StatusDot, TopBar, type DotKind } from "@/components/tui"
-import { IconPlus, IconRefresh, IconTrash } from "@/components/tui/icons"
+import { IconMore, IconPlus, IconRefresh } from "@/components/tui/icons"
+import { Menu } from "@/components/tui/Menu"
 import type { SessionDto } from "@/lib/types"
 
 function statusDot(state: { type: string } | null): DotKind {
@@ -33,12 +34,23 @@ export function SessionsScreen() {
   const workspace = useConnectionStore((s) => s.workspace)
   const [creating, setCreating] = useState(false)
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null)
+  const [spinning, setSpinning] = useState(false)
 
   useEffect(() => {
     void refresh()
     const id = setInterval(() => void refresh(), 20_000)
     return () => clearInterval(id)
   }, [refresh, workspace])
+
+  async function onRefresh() {
+    if (spinning) return
+    setSpinning(true)
+    try {
+      await Promise.all([refresh(), new Promise((r) => setTimeout(r, 600))])
+    } finally {
+      setSpinning(false)
+    }
+  }
 
   async function createSession() {
     const api = getApi()
@@ -85,40 +97,53 @@ export function SessionsScreen() {
         left={<span className="oc-muted" style={{ fontSize: 12, maxWidth: "40vw", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={workspace ?? "(global)"}>{workspace ?? "(global)"}</span>}
         right={
           <>
-            <Button onClick={() => void refresh()} disabled={loading} aria-label="Refresh"><IconRefresh /></Button>
+            <Button onClick={() => void onRefresh()} aria-label="Refresh"><IconRefresh className={spinning ? "oc-icon-spin" : ""} style={spinning ? { color: "var(--oc-primary)" } : undefined} /></Button>
             <Button variant="primary" onClick={() => void createSession()} disabled={creating} aria-label="New session"><IconPlus /></Button>
           </>
         }
       />
       <div className="oc-content">
         {error && <div className="oc-banner error" style={{ margin: "var(--oc-space-4)" }}>{error}</div>}
-        {loading && sessions.length === 0 ? (
-          <Empty><StatusDot kind="busy" /> Loading sessions…</Empty>
-        ) : sessions.length === 0 ? (
-          <Empty>No sessions yet. Start a new one with <strong>+</strong>.</Empty>
-        ) : (
-          <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-            {sessions.map((s) => {
-              const st = selectSessionStatus(s.id, statuses)
-              return (
-                <li key={s.id} style={{ borderBottom: "1px solid var(--oc-border)" }}>
-                  <div className="oc-row clickable" style={{ padding: "var(--oc-space-3) var(--oc-space-4)", gap: "var(--oc-space-3)" }} onClick={() => navigate(`/chat/${s.id}`)}>
-                    <StatusDot kind={statusDot(st)} title={st?.type ?? "unknown"} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title || <span className="oc-muted">(untitled)</span>}</div>
-                      <div className="oc-muted" style={{ fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {s.id.slice(0, 8)} · {relativeTime(s.time.updated ?? s.time.created)}
-                        {s.summary ? ` · +${s.summary.additions}/−${s.summary.deletions} (${s.summary.files} files)` : ""}
+        {(() => {
+          const top = sessions.filter((s) => !s.parentID)
+          if (loading && top.length === 0) return <Empty><StatusDot kind="busy" /> Loading sessions…</Empty>
+          if (top.length === 0) return <Empty>No sessions yet. Start a new one with <strong>+</strong>.</Empty>
+          const showDir = workspace === null
+          return (
+            <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+              {top.map((s) => {
+                const st = selectSessionStatus(s.id, statuses)
+                const segs = s.directory.split("/").filter(Boolean)
+                const dirBase = segs[segs.length - 1] ?? "(root)"
+                return (
+                  <li key={s.id} style={{ borderBottom: "1px solid var(--oc-border)" }}>
+                    <div className="oc-row clickable" style={{ padding: "var(--oc-space-3) var(--oc-space-4)", gap: "var(--oc-space-3)" }} onClick={() => navigate(`/chat/${s.id}`)}>
+                      <StatusDot kind={statusDot(st)} title={st?.type ?? "unknown"} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title || <span className="oc-muted">(untitled)</span>}</div>
+                        <div className="oc-muted" style={{ fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {showDir ? <span title={s.directory}>{dirBase}</span> : null}
+                          {showDir ? " · " : null}
+                          <span title={s.id}>{s.id.slice(0, 8)}</span>
+                          {" · "}
+                          {relativeTime(s.time.updated ?? s.time.created)}
+                          {s.summary ? ` · +${s.summary.additions}/−${s.summary.deletions} (${s.summary.files} files)` : ""}
+                        </div>
                       </div>
+                      <Menu
+                        trigger={<IconMore />}
+                        items={[
+                          { label: "Rename", onSelect: () => setRenaming({ id: s.id, title: s.title }) },
+                          { label: "Delete", danger: true, onSelect: () => void remove(s) },
+                        ]}
+                      />
                     </div>
-                    <button className="oc-btn" style={{ height: 28, padding: "0 8px" }} onClick={(e) => { e.stopPropagation(); setRenaming({ id: s.id, title: s.title }) }} aria-label="Rename">Edit</button>
-                    <button className="oc-btn danger" style={{ height: 28, padding: "0 8px" }} onClick={(e) => { e.stopPropagation(); void remove(s) }} aria-label="Delete"><IconTrash /></button>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        )}
+                  </li>
+                )
+              })}
+            </ul>
+          )
+        })()}
       </div>
       {renaming && (
         <RenameModal

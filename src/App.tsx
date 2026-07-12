@@ -66,6 +66,7 @@ export function App() {
                   <Route path="/oauth/callback" element={<OAuthCallbackScreen />} />
                   <Route path="/settings" element={<SettingsScreen />} />
                   <Route path="/terminal" element={<TerminalScreen />} />
+                  <Route path="/terminal/:ptyId" element={<TerminalScreen />} />
                   <Route path="*" element={<Navigate to="/sessions" replace />} />
                 </Routes>
               </AppShell>
