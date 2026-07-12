@@ -1,0 +1,221 @@
+import { useEffect, useRef, useState } from "react"
+import { useNavigate, useParams } from "react-router-dom"
+import type { MessageWrapperDto } from "@/lib/types"
+import { useChatStore } from "@/store/chat"
+import { getApi, getWorkspace, useConnectionStore } from "@/store/connection"
+import { useSettingsStore } from "@/store/settings"
+import { selectSessionStatus, useSessionStore } from "@/store/session"
+import { Button, Empty, StatusDot, TopBar, type DotKind } from "@/components/tui"
+import { IconAbort, IconBack, IconDiff, IconMore, IconSend, IconShare } from "@/components/tui/icons"
+import { Menu } from "@/components/tui/Menu"
+import { MessageView } from "@/components/chat/MessageView"
+import { TodoPanel } from "@/components/chat/TodoPanel"
+
+const EMPTY_MESSAGES: MessageWrapperDto[] = []
+
+function statusDot(state: { type: string } | null): DotKind {
+  if (!state) return "muted"
+  if (state.type === "busy") return "busy"
+  if (state.type === "idle") return "idle"
+  if (state.type === "retry") return "error"
+  return "muted"
+}
+
+function lastAssistantMessageId(messages: MessageWrapperDto[]): string | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m.info.role !== "user" && m.info.id) return m.info.id
+  }
+  return null
+}
+
+export function ChatScreen() {
+  const { id = "" } = useParams<{ id: string }>()
+  const navigate = useNavigate()
+  const load = useChatStore((s) => s.load)
+  const send = useChatStore((s) => s.send)
+  const abort = useChatStore((s) => s.abort)
+  const messages = useChatStore((s) => s.messages[id] ?? EMPTY_MESSAGES)
+  const sending = useChatStore((s) => s.sending[id] ?? false)
+  const error = useChatStore((s) => s.error[id] ?? null)
+  const loading = useChatStore((s) => s.loading[id] ?? false)
+  const statuses = useSessionStore((s) => s.statuses)
+  const sessions = useSessionStore((s) => s.sessions)
+  const refreshSessions = useSessionStore((s) => s.refresh)
+  const api = useConnectionStore((s) => s.api)
+  const enterToSend = useSettingsStore((s) => s.enterToSend)
+
+  const [input, setInput] = useState("")
+  const [toast, setToast] = useState<string | null>(null)
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const session = sessions.find((s) => s.id === id)
+  const status = selectSessionStatus(id, statuses)
+  const busy = sending || status?.type === "busy"
+
+  useEffect(() => {
+    if (id) void load(id)
+  }, [id, load])
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ block: "end" })
+  }, [messages])
+
+  function flash(msg: string) {
+    setToast(msg)
+    setTimeout(() => setToast(null), 2500)
+  }
+
+  async function onSend() {
+    const text = input.trim()
+    if (!text || !api || busy) return
+    setInput("")
+    await send(id, text)
+    void refreshSessions()
+  }
+
+  async function onAbort() {
+    await abort(id)
+    void refreshSessions()
+  }
+
+  async function fork() {
+    const a = getApi()
+    if (!a) return
+    try {
+      const s = await a.forkSession(id, { messageID: lastAssistantMessageId(messages) }, getWorkspace())
+      await refreshSessions()
+      navigate(`/chat/${s.id}`)
+      flash(`Forked to ${s.id.slice(0, 8)}`)
+    } catch (e) { flash(e instanceof Error ? e.message : String(e)) }
+  }
+
+  async function share() {
+    const a = getApi()
+    if (!a) return
+    try {
+      const s = await a.shareSession(id, getWorkspace())
+      const url = s.share?.url
+      if (url) {
+        await navigator.clipboard.writeText(url).catch(() => {})
+        flash(`Share link copied: ${url}`)
+      } else {
+        flash("Session shared (no URL returned).")
+      }
+      await refreshSessions()
+    } catch (e) { flash(e instanceof Error ? e.message : String(e)) }
+  }
+
+  async function unshare() {
+    const a = getApi()
+    if (!a) return
+    try {
+      await a.unshareSession(id, getWorkspace())
+      await refreshSessions()
+      flash("Unshared.")
+    } catch (e) { flash(e instanceof Error ? e.message : String(e)) }
+  }
+
+  async function summarize() {
+    const a = getApi()
+    if (!a) return
+    try {
+      await a.summarizeSession(id, getWorkspace())
+      flash("Summarize requested — summary will arrive via SSE.")
+    } catch (e) { flash(e instanceof Error ? e.message : String(e)) }
+  }
+
+  async function revert() {
+    const a = getApi()
+    if (!a) return
+    const messageID = lastAssistantMessageId(messages)
+    if (!messageID) { flash("No assistant message to revert to."); return }
+    if (!confirm("Revert to the latest assistant message? This undoes subsequent changes.")) return
+    try {
+      await a.revertSession(id, { messageID }, getWorkspace())
+      await refreshSessions()
+      void load(id)
+      flash("Reverted.")
+    } catch (e) { flash(e instanceof Error ? e.message : String(e)) }
+  }
+
+  async function unrevert() {
+    const a = getApi()
+    if (!a) return
+    try {
+      await a.unrevertSession(id, getWorkspace())
+      await refreshSessions()
+      void load(id)
+      flash("Unreverted.")
+    } catch (e) { flash(e instanceof Error ? e.message : String(e)) }
+  }
+
+  async function viewChildren() {
+    navigate(`/sessions/children/${id}`)
+  }
+
+  const actions = [
+    { label: "Fork from here", onSelect: fork, hint: "New session from latest reply" },
+    { label: "Summarize", onSelect: summarize },
+    { label: session?.share ? "Unshare" : "Share (copy link)", onSelect: session?.share ? unshare : share },
+    { label: "Revert to latest", onSelect: revert, danger: true },
+    { label: "Unrevert", onSelect: unrevert },
+    { label: "Sub-sessions", onSelect: viewChildren, hint: "Child sessions (sub-agents)" },
+  ]
+
+  return (
+    <>
+      <TopBar
+        left={<Button onClick={() => navigate("/sessions")} aria-label="Back"><IconBack /></Button>}
+        title={session?.title || id.slice(0, 8)}
+        right={
+          <>
+            <StatusDot kind={statusDot(status)} title={status?.type ?? "unknown"} />
+            <Button onClick={() => navigate(`/diff/${id}`)} aria-label="Diff"><IconDiff /></Button>
+            {session?.share ? <IconShare aria-label="Shared" /> : null}
+            <Menu trigger={<><IconMore /></>} items={actions} />
+          </>
+        }
+      />
+      <div className="oc-content" ref={scrollerRef}>
+        {error ? <div className="oc-banner error" style={{ margin: "var(--oc-space-4)" }}>{error}</div> : null}
+        {toast ? <div className="oc-banner info" style={{ margin: "var(--oc-space-4)" }}>{toast}</div> : null}
+        <TodoPanel sessionId={id} />
+        {loading && messages.length === 0 ? (
+          <Empty><StatusDot kind="busy" /> Loading conversation…</Empty>
+        ) : messages.length === 0 ? (
+          <Empty>Start the conversation below.</Empty>
+        ) : (
+          <div className="oc-chat-list">
+            {messages.map((m) => (
+              <MessageView key={m.info.id} wrapper={m} />
+            ))}
+            <div ref={bottomRef} />
+          </div>
+        )}
+      </div>
+      <div className="oc-chat-input">
+        <textarea
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return
+            const mod = e.metaKey || e.ctrlKey
+            if (enterToSend ? !e.shiftKey : mod) {
+              e.preventDefault()
+              void onSend()
+            }
+          }}
+          placeholder={enterToSend ? "Message the agent…  (Enter to send, Shift+Enter for newline)" : "Message the agent…  (Ctrl/Cmd+Enter to send)"}
+          disabled={!api}
+          rows={2}
+        />
+        {busy ? (
+          <Button variant="danger" onClick={() => void onAbort()} aria-label="Abort"><IconAbort /> Abort</Button>
+        ) : (
+          <Button variant="primary" onClick={() => void onSend()} disabled={!input.trim()} aria-label="Send"><IconSend /></Button>
+        )}
+      </div>
+    </>
+  )
+}
