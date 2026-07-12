@@ -119,8 +119,8 @@ export class OpenCodeApi {
     return this.req<VcsInfoDto>("vcs", { query: { directory } })
   }
 
-  listSessions(directory: string | null, opts: { search?: string; limit?: number } = {}): Promise<SessionDto[]> {
-    return this.req<SessionDto[]>("session", { query: { directory, search: opts.search, limit: opts.limit } })
+  listSessions(directory: string | null, opts: { roots?: boolean; scope?: string; start?: number; search?: string; limit?: number } = {}): Promise<SessionDto[]> {
+    return this.req<SessionDto[]>("session", { query: { directory, roots: opts.roots, scope: opts.scope, start: opts.start, search: opts.search, limit: opts.limit } })
   }
   createSession(directory: string | null, body: CreateSessionRequest): Promise<SessionDto> {
     return this.req<SessionDto>("session", { method: "POST", body: JSON.stringify(body), query: { directory } })

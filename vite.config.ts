@@ -212,6 +212,10 @@ export default defineConfig({
           { src: "icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }
         ]
       },
+      devOptions: {
+        enabled: true,
+        type: "module",
+      },
       workbox: {
         globPatterns: ["**/*.{html,svg,png,ico,woff2,json}"],
         navigateFallback: "index.html",

@@ -42,27 +42,29 @@ export const useSessionStore = create<SessionStore>((set) => ({
       let statuses: Record<string, SessionStatusDto>
       if (workspace) {
         ;[sessions, statuses] = await Promise.all([
-          api.listSessions(workspace, {}),
+          api.listSessions(workspace, { roots: true, limit: 100 }),
           api.getSessionStatuses(workspace),
         ])
       } else {
         const projects = await api.listProjects()
         const dirs = projects.map((p) => p.worktree).filter((d): d is string => Boolean(d))
-        const results = await Promise.all(
-          dirs.map((d) =>
-            Promise.all([api.listSessions(d, {}), api.getSessionStatuses(d)]).catch(() => [[], {}] as [SessionDto[], Record<string, SessionStatusDto>]),
-          ),
-        )
+        const allCalls = [
+          api.listSessions(null, { roots: true, limit: 100 }).catch(() => [] as SessionDto[]),
+          ...dirs.map((d) => api.listSessions(d, { roots: true, limit: 100 }).catch(() => [] as SessionDto[])),
+        ]
+        const results = await Promise.all(allCalls)
         const sessionMap = new Map<string, SessionDto>()
-        const statusMap: Record<string, SessionStatusDto> = {}
-        for (const [s, st] of results) {
-          for (const sess of s) sessionMap.set(sess.id, sess)
-          Object.assign(statusMap, st)
+        for (const batch of results) {
+          for (const s of batch) sessionMap.set(s.id, s)
         }
-        sessions = [...sessionMap.values()].sort((a, b) => (b.time.updated ?? b.time.created) - (a.time.updated ?? a.time.created))
-        statuses = statusMap
+        sessions = [...sessionMap.values()]
+        const statusResults = await Promise.all(
+          dirs.map((d) => api.getSessionStatuses(d).catch(() => ({} as Record<string, SessionStatusDto>))),
+        )
+        statuses = statusResults.reduce((acc, st) => Object.assign(acc, st), {} as Record<string, SessionStatusDto>)
       }
-      set({ sessions, statuses, loading: false })
+      const sorted = sessions.sort((a, b) => (b.time.updated ?? b.time.created) - (a.time.updated ?? a.time.created))
+      set({ sessions: sorted, statuses, loading: false })
     } catch (e) {
       set({ error: e instanceof Error ? e.message : String(e), loading: false })
     }
