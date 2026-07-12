@@ -6,6 +6,7 @@ import { getApi, getWorkspace } from "@/store/connection"
 import { Button, Empty, StatusDot, TopBar, type DotKind } from "@/components/tui"
 import { IconMore, IconPlus, IconRefresh } from "@/components/tui/icons"
 import { Menu } from "@/components/tui/Menu"
+import { PullToRefresh } from "@/components/PullToRefresh"
 import type { SessionDto } from "@/lib/types"
 
 function statusDot(state: { type: string } | null): DotKind {
@@ -102,7 +103,7 @@ export function SessionsScreen() {
           </>
         }
       />
-      <div className="oc-content">
+      <PullToRefresh onRefresh={onRefresh}>
         {error && <div className="oc-banner error" style={{ margin: "var(--oc-space-4)" }}>{error}</div>}
         {(() => {
           const top = sessions.filter((s) => !s.parentID)
@@ -144,7 +145,7 @@ export function SessionsScreen() {
             </ul>
           )
         })()}
-      </div>
+      </PullToRefresh>
       {renaming && (
         <RenameModal
           initial={renaming.title}
