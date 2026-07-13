@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useConnectionStore } from "@/store/connection"
 import { selectSessionStatus, useSessionStore } from "@/store/session"
@@ -8,6 +8,8 @@ import { IconMore, IconPlus, IconRefresh } from "@/components/tui/icons"
 import { Menu } from "@/components/tui/Menu"
 import { PullToRefresh } from "@/components/PullToRefresh"
 import type { SessionDto } from "@/lib/types"
+
+let savedScrollTop = 0
 
 function statusDot(state: { type: string } | null): DotKind {
   if (!state) return "muted"
@@ -36,12 +38,25 @@ export function SessionsScreen() {
   const [creating, setCreating] = useState(false)
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null)
   const [spinning, setSpinning] = useState(false)
+  const scrollerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     void refresh()
     const id = setInterval(() => void refresh(), 20_000)
     return () => clearInterval(id)
   }, [refresh, workspace])
+
+  useEffect(() => {
+    const el = scrollerRef.current
+    if (!el) return
+    el.scrollTop = savedScrollTop
+    const onSave = () => { if (scrollerRef.current) savedScrollTop = scrollerRef.current.scrollTop }
+    el.addEventListener("scroll", onSave, { passive: true })
+    return () => {
+      if (scrollerRef.current) savedScrollTop = scrollerRef.current.scrollTop
+      el.removeEventListener("scroll", onSave)
+    }
+  }, [])
 
   async function onRefresh() {
     if (spinning) return
@@ -103,7 +118,7 @@ export function SessionsScreen() {
           </>
         }
       />
-      <PullToRefresh onRefresh={onRefresh}>
+      <PullToRefresh onRefresh={onRefresh} containerRef={scrollerRef}>
         {error && <div className="oc-banner error" style={{ margin: "var(--oc-space-4)" }}>{error}</div>}
         {(() => {
           const top = sessions.filter((s) => !s.parentID)

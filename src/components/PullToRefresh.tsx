@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from "react"
+import { useEffect, useRef, useState, type ReactNode, type CSSProperties, type RefObject } from "react"
 import { IconRefresh } from "@/components/tui/icons"
 
 const THRESHOLD = 64
@@ -10,13 +10,16 @@ export function PullToRefresh({
   children,
   className,
   style,
+  containerRef: externalRef,
 }: {
   onRefresh: () => Promise<void>
   children: ReactNode
   className?: string
   style?: CSSProperties
+  containerRef?: RefObject<HTMLDivElement | null>
 }) {
-  const containerRef = useRef<HTMLDivElement>(null)
+  const internalRef = useRef<HTMLDivElement>(null)
+  const containerRef = externalRef ?? internalRef
   const [pullDistance, setPullDistance] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
   const [pulling, setPulling] = useState(false)
