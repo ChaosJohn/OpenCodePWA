@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useConnectionStore } from "@/store/connection"
+import { useTabsStore } from "@/store/tabs"
 import { Banner, Button, Field, StatusDot } from "@/components/tui"
 
 export function SetupScreen() {
@@ -18,12 +19,22 @@ export function SetupScreen() {
   const [autoTried, setAutoTried] = useState(false)
 
   useEffect(() => {
+    if (status.state === "connected") {
+      const state = useTabsStore.getState()
+      const activeTab = state.tabs.find((t) => t.id === state.activeId)
+      if (activeTab && activeTab.path !== "/sessions" && activeTab.path !== "/" && activeTab.path !== "/setup") {
+        navigate(activeTab.path, { replace: true })
+      } else {
+        navigate("/sessions", { replace: true })
+      }
+    }
+  }, [status.state, navigate])
+
+  useEffect(() => {
     if (autoTried) return
     setAutoTried(true)
     if (storedConfig && status.state === "disconnected") {
       void doConnect(storedConfig.url, storedConfig.password, workspace ?? "")
-    } else if (status.state === "connected") {
-      navigate("/sessions", { replace: true })
     }
   }, [])
 
@@ -32,7 +43,6 @@ export function SetupScreen() {
     setSubmitting(true)
     try {
       await connect({ url: u, password: pw }, dir.trim() || null)
-      navigate("/sessions", { replace: true })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {

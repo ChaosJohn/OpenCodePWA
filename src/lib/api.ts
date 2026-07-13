@@ -20,6 +20,7 @@ import type {
   SendMessageRequest,
   SessionDto,
   SessionStatusDto,
+  ShellCommandRequest,
   UpdateSessionRequest,
   VcsInfoDto,
 } from "./types"
@@ -182,6 +183,14 @@ export class OpenCodeApi {
   }
   sendMessageAsync(sessionId: string, body: SendMessageRequest, directory: string | null): Promise<void> {
     return this.req<void>(`session/${encodeURIComponent(sessionId)}/prompt_async`, {
+      method: "POST",
+      body: JSON.stringify(body),
+      query: { directory },
+    })
+  }
+
+  executeShellCommand(sessionId: string, body: ShellCommandRequest, directory: string | null): Promise<MessageWrapperDto> {
+    return this.req<MessageWrapperDto>(`session/${encodeURIComponent(sessionId)}/shell`, {
       method: "POST",
       body: JSON.stringify(body),
       query: { directory },

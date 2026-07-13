@@ -3,6 +3,11 @@ import { readJSON, writeJSON } from "@/lib/storage"
 
 export type ToolWidgetState = "oneline" | "compact" | "expanded"
 
+export interface DefaultModelRef {
+  providerID: string
+  modelID: string
+}
+
 export interface SettingsState {
   oledBlack: boolean
   messageFontSize: number
@@ -17,6 +22,10 @@ export interface SettingsState {
   notifyPermissions: boolean
   notifyQuestions: boolean
   notifyOnCompletion: boolean
+  defaultModel: DefaultModelRef | null
+  loadAllMessages: boolean
+  initialMessageCount: number
+  loadMoreCount: number
   set: <K extends keyof Settings>(k: K, v: Settings[K]) => void
 }
 
@@ -36,6 +45,10 @@ const DEFAULTS: Settings = {
   notifyPermissions: true,
   notifyQuestions: true,
   notifyOnCompletion: false,
+  defaultModel: null,
+  loadAllMessages: false,
+  initialMessageCount: 10,
+  loadMoreCount: 10,
 }
 
 const LS = "p4oc.settings"

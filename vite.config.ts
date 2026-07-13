@@ -2,6 +2,7 @@ import { defineConfig } from "vite"
 import react from "@vitejs/plugin-react"
 import { VitePWA } from "vite-plugin-pwa"
 import path from "node:path"
+import fs from "node:fs"
 import { Readable } from "node:stream"
 import net from "node:net"
 import tls from "node:tls"
@@ -9,6 +10,19 @@ import { URL } from "node:url"
 import type { ViteDevServer } from "vite"
 
 const PROXY_PREFIX = "/__oc/"
+
+function loadAllowedHosts(): string[] {
+  const file = path.resolve(__dirname, "allowed-hosts.txt")
+  try {
+    const content = fs.readFileSync(file, "utf8")
+    return content
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith("#"))
+  } catch {
+    return []
+  }
+}
 
 function corsHeaders(): Record<string, string> {
   return {
@@ -247,6 +261,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    host: true
+    host: true,
+    allowedHosts: loadAllowedHosts()
   }
 })

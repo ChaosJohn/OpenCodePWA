@@ -4,6 +4,8 @@ import { useConnectionStore } from "@/store/connection"
 import { subscribeChatStore, subscribeSessionStore, subscribeTodoStore } from "@/store"
 import { subscribeQuestionStore } from "@/store/questions"
 import { useSettingsStore } from "@/store/settings"
+import { useChatInputStore } from "@/store/chatInput"
+import { useTabsStore } from "@/store/tabs"
 import { subscribeNotificationSink } from "@/store/notifications"
 import { AppShell } from "@/components/AppShell"
 import { SetupScreen } from "@/screens/Setup"
@@ -25,6 +27,20 @@ function SettingsVars() {
     root.style.setProperty("--oc-md-font-size", `${messageFontSize}px`)
     root.style.setProperty("--oc-code-font-size", `${codeFontSize}px`)
   }, [messageFontSize, codeFontSize])
+  return null
+}
+
+function TabRestore() {
+  const navigate = useNavigate()
+  useEffect(() => {
+    const state = useTabsStore.getState()
+    const activeTab = state.tabs.find((t) => t.id === state.activeId)
+    if (activeTab && activeTab.path !== "/sessions" && activeTab.path !== "/" && activeTab.path !== "/setup") {
+      navigate(activeTab.path, { replace: true })
+    } else {
+      navigate("/sessions", { replace: true })
+    }
+  }, [navigate])
   return null
 }
 
@@ -82,6 +98,7 @@ export function App() {
     subscribeTodoStore()
     subscribeQuestionStore()
     subscribeNotificationSink()
+    void useChatInputStore.getState().load()
   }, [])
   return (
     <>
@@ -95,7 +112,7 @@ export function App() {
             <ConnectionGate>
               <AppShell>
                 <Routes>
-                  <Route path="/" element={<Navigate to="/sessions" replace />} />
+                  <Route path="/" element={<TabRestore />} />
                   <Route path="/sessions" element={<SessionsScreen />} />
                   <Route path="/sessions/children/:id" element={<SessionChildrenScreen />} />
                   <Route path="/chat/:id" element={<ChatScreen />} />

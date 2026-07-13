@@ -1,7 +1,8 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useConnectionStore } from "@/store/connection"
 import { useSettingsStore, type ToolWidgetState } from "@/store/settings"
+import { useChatInputStore } from "@/store/chatInput"
 import { useTheme } from "@/theme/ThemeContext"
 import { Banner, Button, Field, Segmented, Section, StatusDot, Stepper, Toggle, TopBar, type DotKind } from "@/components/tui"
 import { ProvidersPanel } from "@/screens/Providers"
@@ -27,6 +28,15 @@ export function SettingsScreen() {
 
   const s = useSettingsStore()
   const [editing, setEditing] = useState(false)
+
+  const models = useChatInputStore((st) => st.models)
+  const loaded = useChatInputStore((st) => st.loaded)
+  const loadModels = useChatInputStore((st) => st.load)
+  useEffect(() => {
+    if (!loaded) void loadModels()
+  }, [loaded, loadModels])
+
+  const defaultModelKey = s.defaultModel ? `${s.defaultModel.providerID}/${s.defaultModel.modelID}` : ""
 
   const notifSupported = typeof Notification !== "undefined"
   const notifPerm = notifSupported ? Notification.permission : "unsupported"
@@ -87,6 +97,25 @@ export function SettingsScreen() {
           </Section>
 
           <Section title="Chat" desc="Input and message rendering behavior.">
+            <Field label="Default model">
+              <select
+                value={defaultModelKey}
+                onChange={(e) => {
+                  const v = e.target.value
+                  if (!v) { s.set("defaultModel", null); return }
+                  const sep = v.indexOf("/")
+                  if (sep < 0) return
+                  s.set("defaultModel", { providerID: v.slice(0, sep), modelID: v.slice(sep + 1) })
+                }}
+              >
+                <option value="">Server default</option>
+                {models.map((m) => (
+                  <option key={`${m.providerID}/${m.modelID}`} value={`${m.providerID}/${m.modelID}`}>
+                    {m.name} ({m.providerName})
+                  </option>
+                ))}
+              </select>
+            </Field>
             <Toggle
               label="Enter to send"
               desc="Send with Enter; Shift+Enter for newline. When off, use the send button or Ctrl/Cmd+Enter."
@@ -109,6 +138,18 @@ export function SettingsScreen() {
               ]}
               onChange={(v) => s.set("toolWidgetDefaultState", v)}
             />
+            <Toggle
+              label="Load all messages"
+              desc="Fetch the entire message history when entering a chat. Turn off for paginated loading on large conversations."
+              checked={s.loadAllMessages}
+              onChange={(v) => s.set("loadAllMessages", v)}
+            />
+            {!s.loadAllMessages ? (
+              <>
+                <Stepper label="Initial load count" value={s.initialMessageCount} min={1} max={100} unit="msgs" onChange={(v) => s.set("initialMessageCount", v)} />
+                <Stepper label="Load more count" value={s.loadMoreCount} min={1} max={100} unit="msgs" onChange={(v) => s.set("loadMoreCount", v)} />
+              </>
+            ) : null}
           </Section>
 
           <Section title="Connection behavior" desc="SSE auto-reconnect and timeout.">

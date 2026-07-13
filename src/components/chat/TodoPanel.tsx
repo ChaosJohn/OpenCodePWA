@@ -36,7 +36,7 @@ export function TodoPanel({ sessionId }: { sessionId: string }) {
   const done = todos.filter((t) => t.status === "completed").length
 
   return (
-    <div className="oc-panel" style={{ margin: "0 var(--oc-space-4)", flex: "0 0 auto" }}>
+    <div className="oc-panel oc-todo-panel" style={{ margin: "0", flex: "0 0 auto" }}>
       <button
         onClick={() => setOpen((v) => !v)}
         className="oc-row"
@@ -50,7 +50,7 @@ export function TodoPanel({ sessionId }: { sessionId: string }) {
         <span className="oc-muted">{open ? "−" : "+"}</span>
       </button>
       {open ? (
-        <ul style={{ listStyle: "none", margin: 0, padding: 0, borderTop: "1px solid var(--oc-border)" }}>
+        <ul style={{ listStyle: "none", margin: 0, padding: 0, borderTop: "1px solid var(--oc-border)", maxHeight: "40vh", overflow: "auto" }}>
           {ordered.map((t) => (
             <li key={t.id} className="oc-row" style={{ padding: "var(--oc-space-1) var(--oc-space-3)", gap: "var(--oc-space-2)", alignItems: "flex-start" }}>
               <span style={{ marginTop: 4 }}><StatusDot kind={dotFor(t.status)} /></span>

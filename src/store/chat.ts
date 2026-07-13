@@ -2,6 +2,7 @@ import { create } from "zustand"
 import type { OpenCodeEvent } from "@/lib/events"
 import type { MessageInfoDto, MessageWrapperDto, PartDto, PartInputDto, SendMessageRequest } from "@/lib/types"
 import { useConnectionStore } from "./connection"
+import { useSettingsStore } from "./settings"
 
 interface ChatStore {
   messages: Record<string, MessageWrapperDto[]>
@@ -13,7 +14,7 @@ interface ChatStore {
   sending: Record<string, boolean>
   load: (sessionId: string) => Promise<void>
   loadOlder: (sessionId: string) => Promise<void>
-  send: (sessionId: string, text: string, opts?: { agent?: string; providerID?: string; modelID?: string }) => Promise<void>
+  send: (sessionId: string, text: string, opts?: { agent?: string; providerID?: string; modelID?: string; files?: { name: string; url: string }[] }) => Promise<void>
   abort: (sessionId: string) => Promise<void>
   applyEvent: (event: OpenCodeEvent) => void
   _subscribed: boolean
@@ -84,7 +85,7 @@ function genId(): string {
   return `web_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
 }
 
-const PAGE_SIZE = 5
+const LOAD_ALL_LIMIT = 10000
 
 export const useChatStore = create<ChatStore>((set, get) => ({
   messages: {},
@@ -99,14 +100,16 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     const api = useConnectionStore.getState().api
     const workspace = useConnectionStore.getState().workspace ?? null
     if (!api) return
+    const { loadAllMessages, initialMessageCount } = useSettingsStore.getState()
+    const limit = loadAllMessages ? LOAD_ALL_LIMIT : Math.max(1, initialMessageCount)
     set((s) => ({ loading: { ...s.loading, [sessionId]: true }, error: { ...s.error, [sessionId]: null } }))
     try {
-      const { messages, cursor } = await api.getMessages(sessionId, workspace, { limit: PAGE_SIZE })
+      const { messages, cursor } = await api.getMessages(sessionId, workspace, { limit })
       const asc = cursor ? [...messages].reverse() : messages
       set((s) => ({
         messages: { ...s.messages, [sessionId]: asc },
         cursors: { ...s.cursors, [sessionId]: cursor?.next },
-        loadedAll: { ...s.loadedAll, [sessionId]: asc.length < PAGE_SIZE },
+        loadedAll: { ...s.loadedAll, [sessionId]: loadAllMessages || asc.length < limit },
         loading: { ...s.loading, [sessionId]: false },
       }))
     } catch (e) {
@@ -118,12 +121,14 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     const workspace = useConnectionStore.getState().workspace ?? null
     if (!api) return
     if (get().loadedAll[sessionId]) return
+    const { loadMoreCount } = useSettingsStore.getState()
+    const pageSize = Math.max(1, loadMoreCount)
     const cur = get().cursors[sessionId]
     const current = get().messages[sessionId] ?? []
     set((s) => ({ loadingOlder: { ...s.loadingOlder, [sessionId]: true } }))
     try {
       if (cur) {
-        const { messages, cursor } = await api.getMessages(sessionId, workspace, { cursor: cur, limit: PAGE_SIZE })
+        const { messages, cursor } = await api.getMessages(sessionId, workspace, { cursor: cur, limit: pageSize })
         const asc = [...messages].reverse()
         const noNew = asc.length === 0 || asc.every((m) => current.some((c) => c.info.id === m.info.id))
         set((s) => ({
@@ -133,7 +138,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
           loadingOlder: { ...s.loadingOlder, [sessionId]: false },
         }))
       } else {
-        const limit = current.length + PAGE_SIZE
+        const limit = current.length + pageSize
         const { messages } = await api.getMessages(sessionId, workspace, { limit })
         const existingIds = new Set(current.map((m) => m.info.id))
         const older = messages.filter((m) => !existingIds.has(m.info.id))
@@ -153,6 +158,9 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     const workspace = useConnectionStore.getState().workspace ?? null
     if (!api) return
     const parts: PartInputDto[] = [{ type: "text", text }]
+    for (const f of opts?.files ?? []) {
+      parts.push({ type: "file", filename: f.name, url: f.url, mime: "application/octet-stream" })
+    }
     const body: SendMessageRequest = {
       parts,
       ...(opts?.agent ? { agent: opts.agent } : {}),

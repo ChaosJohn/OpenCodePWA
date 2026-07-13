@@ -13,6 +13,9 @@ import { Menu } from "@/components/tui/Menu"
 import { MessageView } from "@/components/chat/MessageView"
 import { TodoPanel } from "@/components/chat/TodoPanel"
 import { QuestionPanel } from "@/components/chat/QuestionPanel"
+import { ModelAgentBar } from "@/components/chat/ModelAgentBar"
+import { FilePickerDialog } from "@/components/chat/FilePicker"
+import { useChatInputStore } from "@/store/chatInput"
 
 const EMPTY_MESSAGES: MessageWrapperDto[] = []
 
@@ -50,24 +53,34 @@ export function ChatScreen() {
   const refreshSessions = useSessionStore((s) => s.refresh)
   const api = useConnectionStore((s) => s.api)
   const enterToSend = useSettingsStore((s) => s.enterToSend)
+  const selectedAgent = useChatInputStore((s) => s.selectedAgent)
+  const selectedModel = useChatInputStore((s) => s.selectedModel)
+  const attachedFiles = useChatInputStore((s) => s.attachedFiles)
+  const clearFiles = useChatInputStore((s) => s.clearFiles)
+  const loadInput = useChatInputStore((s) => s.load)
   const chatTab = useTabsStore((s) => s.tabs.find((t) => t.type === "chat" && t.path === `/chat/${id}`))
   const updateByPath = useTabsStore((s) => s.updateByPath)
 
   const [input, setInput] = useState("")
   const [toast, setToast] = useState<string | null>(null)
+  const [showFilePicker, setShowFilePicker] = useState(false)
   const scrollerRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const prevScrollHeightRef = useRef(0)
   const session = sessions.find((s) => s.id === id)
   const status = selectSessionStatus(id, statuses)
   const busy = sending || status?.type === "busy"
+  const lastId = messages[messages.length - 1]?.info.id
+  const lastIdRef = useRef<string | undefined>(undefined)
 
   useEffect(() => {
+    lastIdRef.current = undefined
     if (id) {
       void load(id)
       void useQuestionStore.getState().load(id)
+      void loadInput()
     }
-  }, [id, load])
+  }, [id, load, loadInput])
 
   useEffect(() => {
     if (!session?.title || !chatTab) return
@@ -75,12 +88,10 @@ export function ChatScreen() {
     if (chatTab.title !== newTitle) updateByPath(`/chat/${id}`, { title: newTitle })
   }, [session?.title, chatTab, updateByPath, id])
 
-  const lastId = messages[messages.length - 1]?.info.id
-  const lastIdRef = useRef<string | undefined>(lastId)
   useEffect(() => {
     if (lastIdRef.current !== lastId) {
       lastIdRef.current = lastId
-      bottomRef.current?.scrollIntoView({ block: "end" })
+      if (lastId) bottomRef.current?.scrollIntoView({ block: "end" })
     }
   }, [lastId])
 
@@ -116,7 +127,14 @@ export function ChatScreen() {
     const text = input.trim()
     if (!text || !api || busy) return
     setInput("")
-    await send(id, text)
+    const files = [...attachedFiles]
+    clearFiles()
+    await send(id, text, {
+      agent: selectedAgent ?? undefined,
+      providerID: selectedModel?.providerID,
+      modelID: selectedModel?.modelID,
+      files: files.map((f) => ({ name: f.name, url: `file://${f.absolute}` })),
+    })
     void refreshSessions()
   }
 
@@ -223,10 +241,10 @@ export function ChatScreen() {
           </>
         }
       />
+      <TodoPanel sessionId={id} />
       <div className="oc-content" ref={scrollerRef}>
         {error ? <div className="oc-banner error" style={{ margin: "var(--oc-space-4)" }}>{error}</div> : null}
         {toast ? <div className="oc-banner info" style={{ margin: "var(--oc-space-4)" }}>{toast}</div> : null}
-        <TodoPanel sessionId={id} />
         {loading && messages.length === 0 ? (
           <Empty><StatusDot kind="busy" /> Loading conversation…</Empty>
         ) : messages.length === 0 ? (
@@ -246,7 +264,23 @@ export function ChatScreen() {
         )}
       </div>
       <QuestionPanel sessionId={id} />
+      <ModelAgentBar />
+      {attachedFiles.length > 0 ? (
+        <div className="oc-row" style={{ gap: "var(--oc-space-1)", padding: "0 var(--oc-space-4)", flexWrap: "wrap", flexShrink: 0 }}>
+          {attachedFiles.map((f) => (
+            <span key={f.path} className="oc-row" style={{ gap: 4, padding: "2px 6px", border: "1px solid var(--oc-border)", background: "var(--oc-bg-panel)", fontSize: 11 }}>
+              {f.name}
+              <button onClick={() => useChatInputStore.getState().detachFile(f.path)} style={{ border: "none", background: "none", color: "var(--oc-text-muted)", cursor: "pointer", padding: 0, fontSize: 11, lineHeight: 1 }}>×</button>
+            </span>
+          ))}
+        </div>
+      ) : null}
       <div className="oc-chat-input">
+        <button
+          onClick={() => setShowFilePicker(true)}
+          className="oc-chat-plus"
+          aria-label="Attach file"
+        >+</button>
         <textarea
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -260,7 +294,7 @@ export function ChatScreen() {
           }}
           placeholder={enterToSend ? "Message… (Enter to send)" : "Message… (Ctrl/⌘+Enter to send)"}
           disabled={!api}
-          rows={2}
+          rows={1}
         />
         {busy ? (
           <Button variant="danger" onClick={() => void onAbort()} aria-label="Abort"><IconAbort /> Abort</Button>
@@ -268,6 +302,7 @@ export function ChatScreen() {
           <Button variant="primary" onClick={() => void onSend()} disabled={!input.trim()} aria-label="Send"><IconSend /></Button>
         )}
       </div>
+      {showFilePicker ? <FilePickerDialog onClose={() => setShowFilePicker(false)} /> : null}
     </>
   )
 }

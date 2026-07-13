@@ -77,6 +77,12 @@ export interface CreateSessionRequest {
   title?: string | null
 }
 
+export interface ShellCommandRequest {
+  agent: string
+  model?: string | null
+  command: string
+}
+
 export interface UpdateSessionRequest {
   title?: string | null
   archived?: boolean | null

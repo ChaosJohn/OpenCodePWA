@@ -1,6 +1,7 @@
 import { create } from "zustand"
 import type { OpenCodeEvent } from "@/lib/events"
 import type { SessionDto, SessionStatusDto, SessionStatus } from "@/lib/types"
+import { readJSON, writeJSON } from "@/lib/storage"
 import { useConnectionStore } from "./connection"
 
 export interface SessionWithStatus {
@@ -26,8 +27,17 @@ function toStatus(dto: SessionStatusDto | undefined): SessionStatus | null {
   return { type: "idle" }
 }
 
+const LS_SESSIONS = "p4oc.sessions"
+const cachedSessions = readJSON<SessionDto[]>(LS_SESSIONS, [])
+
+let persistTimer: ReturnType<typeof setTimeout> | null = null
+function schedulePersist(sessions: SessionDto[]) {
+  if (persistTimer) clearTimeout(persistTimer)
+  persistTimer = setTimeout(() => writeJSON(LS_SESSIONS, sessions), 800)
+}
+
 export const useSessionStore = create<SessionStore>((set) => ({
-  sessions: [],
+  sessions: cachedSessions,
   statuses: {},
   loading: false,
   error: null,
@@ -65,6 +75,7 @@ export const useSessionStore = create<SessionStore>((set) => ({
       }
       const sorted = sessions.sort((a, b) => (b.time.updated ?? b.time.created) - (a.time.updated ?? a.time.created))
       set({ sessions: sorted, statuses, loading: false })
+      schedulePersist(sorted)
     } catch (e) {
       set({ error: e instanceof Error ? e.message : String(e), loading: false })
     }
@@ -75,15 +86,27 @@ export const useSessionStore = create<SessionStore>((set) => ({
     switch (event.type) {
       case "session.created":
         if (!inScope(event.directory)) return
-        set((s) => ({ sessions: [event.session, ...s.sessions].filter((v, i, a) => a.findIndex((x) => x.id === v.id) === i) }))
+        set((s) => {
+          const sessions = [event.session, ...s.sessions].filter((v, i, a) => a.findIndex((x) => x.id === v.id) === i)
+          schedulePersist(sessions)
+          return { sessions }
+        })
         break
       case "session.updated":
         if (!inScope(event.directory)) return
-        set((s) => ({ sessions: s.sessions.map((x) => (x.id === event.session.id ? event.session : x)) }))
+        set((s) => {
+          const sessions = s.sessions.map((x) => (x.id === event.session.id ? event.session : x))
+          schedulePersist(sessions)
+          return { sessions }
+        })
         break
       case "session.deleted":
         if (!inScope(event.directory)) return
-        set((s) => ({ sessions: s.sessions.filter((x) => x.id !== event.session.id) }))
+        set((s) => {
+          const sessions = s.sessions.filter((x) => x.id !== event.session.id)
+          schedulePersist(sessions)
+          return { sessions }
+        })
         break
       case "session.status":
         if (!inScope(event.directory)) return

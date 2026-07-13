@@ -64,6 +64,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const longPressStart = useRef<{ x: number; y: number } | null>(null)
 
   useEffect(() => {
+    if (pathname === "/") return
     const type = typeFromPath(pathname)
     open({ type, path: pathname, title: titleFor(type, pathname) })
   }, [pathname, open])
