@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import type { MessageWrapperDto } from "@/lib/types"
 import { useChatStore } from "@/store/chat"
+import { useQuestionStore } from "@/store/questions"
 import { getApi, getWorkspace, useConnectionStore } from "@/store/connection"
 import { useSettingsStore } from "@/store/settings"
 import { selectSessionStatus, useSessionStore } from "@/store/session"
@@ -11,6 +12,7 @@ import { IconAbort, IconBack, IconDiff, IconMore, IconSend, IconShare } from "@/
 import { Menu } from "@/components/tui/Menu"
 import { MessageView } from "@/components/chat/MessageView"
 import { TodoPanel } from "@/components/chat/TodoPanel"
+import { QuestionPanel } from "@/components/chat/QuestionPanel"
 
 const EMPTY_MESSAGES: MessageWrapperDto[] = []
 
@@ -61,7 +63,10 @@ export function ChatScreen() {
   const busy = sending || status?.type === "busy"
 
   useEffect(() => {
-    if (id) void load(id)
+    if (id) {
+      void load(id)
+      void useQuestionStore.getState().load(id)
+    }
   }, [id, load])
 
   useEffect(() => {
@@ -240,6 +245,7 @@ export function ChatScreen() {
           </div>
         )}
       </div>
+      <QuestionPanel sessionId={id} />
       <div className="oc-chat-input">
         <textarea
           value={input}

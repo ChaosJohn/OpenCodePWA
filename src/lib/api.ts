@@ -15,6 +15,7 @@ import type {
   ProjectDto,
   ProvidersResponseDto,
   PtyDto,
+  QuestionRequestDto,
   SearchResultDto,
   SendMessageRequest,
   SessionDto,
@@ -271,5 +272,15 @@ export class OpenCodeApi {
   }
   deletePtySession(id: string): Promise<boolean> {
     return this.req<boolean>(`pty/${encodeURIComponent(id)}`, { method: "DELETE" })
+  }
+
+  listPendingQuestions(directory: string | null): Promise<QuestionRequestDto[]> {
+    return this.req<QuestionRequestDto[]>("question", { query: { directory } })
+  }
+  replyQuestion(requestId: string, answers: string[][], directory: string | null): Promise<boolean> {
+    return this.req<boolean>(`question/${encodeURIComponent(requestId)}/reply`, { method: "POST", body: JSON.stringify({ answers }), query: { directory } })
+  }
+  rejectQuestion(requestId: string, directory: string | null): Promise<boolean> {
+    return this.req<boolean>(`question/${encodeURIComponent(requestId)}/reject`, { method: "POST", query: { directory } })
   }
 }

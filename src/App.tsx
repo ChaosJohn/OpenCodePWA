@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react"
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { useConnectionStore } from "@/store/connection"
 import { subscribeChatStore, subscribeSessionStore, subscribeTodoStore } from "@/store"
+import { subscribeQuestionStore } from "@/store/questions"
 import { useSettingsStore } from "@/store/settings"
 import { subscribeNotificationSink } from "@/store/notifications"
 import { AppShell } from "@/components/AppShell"
@@ -79,6 +80,7 @@ export function App() {
     subscribeSessionStore()
     subscribeChatStore()
     subscribeTodoStore()
+    subscribeQuestionStore()
     subscribeNotificationSink()
   }, [])
   return (
