@@ -1,6 +1,6 @@
 import { create } from "zustand"
 import type { OpenCodeEvent } from "@/lib/events"
-import type { MessageWrapperDto, PartDto, PartInputDto, SendMessageRequest } from "@/lib/types"
+import type { MessageInfoDto, MessageWrapperDto, PartDto, PartInputDto, SendMessageRequest } from "@/lib/types"
 import { useConnectionStore } from "./connection"
 
 interface ChatStore {
@@ -181,11 +181,13 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     const sid = "sessionID" in event ? (event as { sessionID?: string | null }).sessionID ?? null : null
     switch (event.type) {
       case "message.updated": {
-        const msg = event.message as MessageWrapperDto | undefined
-        if (!msg || !msg.info) return
-        const sidKey = msg.info.sessionID
+        const info = event.message as MessageInfoDto | undefined
+        if (!info || !info.id || !info.sessionID) return
+        const sidKey = info.sessionID
         set((s) => {
           const list = s.messages[sidKey] ?? emptySession()
+          const idx = list.findIndex((m) => m.info.id === info.id)
+          const msg: MessageWrapperDto = idx >= 0 ? { ...list[idx], info } : { info, parts: [] }
           return { messages: { ...s.messages, [sidKey]: upsertMessage(list, msg) } }
         })
         break
