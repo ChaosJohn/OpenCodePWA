@@ -256,6 +256,19 @@ textarea {
 }
 .oc-tab:hover .oc-tab-close, .oc-tab.active .oc-tab-close { opacity: 1; }
 .oc-tab-close:hover { color: var(--oc-error); }
+.oc-tab.pinned .oc-tab-icon { color: var(--oc-primary); }
+.oc-tab-pin {
+  flex: 0 0 auto;
+  background: none;
+  border: none;
+  color: var(--oc-primary);
+  cursor: pointer;
+  padding: 2px;
+  display: flex;
+  border-radius: 0;
+  opacity: 1;
+}
+.oc-tab-pin:hover { color: var(--oc-error); }
 
 .oc-dot {
   display: inline-block;

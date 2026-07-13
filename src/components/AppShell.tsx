@@ -1,11 +1,12 @@
-import { useEffect, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import { createPortal } from "react-dom"
 import { useLocation, useNavigate } from "react-router-dom"
 import { useConnectionStore } from "@/store/connection"
 import { useTabsStore, type Tab, type TabType } from "@/store/tabs"
 import { typeFromPath } from "@/store/tabs"
 import { StatusDot, type DotKind } from "@/components/tui"
-import { Menu } from "@/components/tui/Menu"
-import { IconClose, IconFiles, IconPlus, IconSessions, IconSettings, IconTerminal } from "@/components/tui/icons"
+import { Menu, type MenuItem } from "@/components/tui/Menu"
+import { IconClose, IconFiles, IconPin, IconPlus, IconSessions, IconSettings, IconTerminal } from "@/components/tui/icons"
 
 function sseDotKind(state: string): DotKind {
   if (state === "connected") return "idle"
@@ -49,17 +50,40 @@ export function AppShell({ children }: { children: ReactNode }) {
   const activeId = useTabsStore((s) => s.activeId)
   const open = useTabsStore((s) => s.open)
   const close = useTabsStore((s) => s.close)
+  const closeOthers = useTabsStore((s) => s.closeOthers)
+  const togglePin = useTabsStore((s) => s.togglePin)
   const status = useConnectionStore((s) => s.status)
   const sseState = useConnectionStore((s) => s.sseState)
   const workspace = useConnectionStore((s) => s.workspace)
   const api = useConnectionStore((s) => s.api)
 
   const pathname = location.pathname
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; tabId: string } | null>(null)
+  const ctxMenuRef = useRef<HTMLDivElement>(null)
+  const longPressTimer = useRef<number | null>(null)
+  const longPressStart = useRef<{ x: number; y: number } | null>(null)
 
   useEffect(() => {
     const type = typeFromPath(pathname)
     open({ type, path: pathname, title: titleFor(type, pathname) })
   }, [pathname, open])
+
+  useEffect(() => {
+    if (!ctxMenu) return
+    const onDoc = (e: MouseEvent) => {
+      if (ctxMenuRef.current?.contains(e.target as Node)) return
+      setCtxMenu(null)
+    }
+    const onScroll = () => setCtxMenu(null)
+    document.addEventListener("mousedown", onDoc)
+    window.addEventListener("scroll", onScroll, true)
+    window.addEventListener("resize", onScroll)
+    return () => {
+      document.removeEventListener("mousedown", onDoc)
+      window.removeEventListener("scroll", onScroll, true)
+      window.removeEventListener("resize", onScroll)
+    }
+  }, [ctxMenu])
 
   async function newTerminalTab() {
     if (!api) { navigate("/terminal"); return }
@@ -90,34 +114,96 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }
 
+  function startLongPress(e: React.TouchEvent, tab: Tab) {
+    const touch = e.touches[0]
+    longPressStart.current = { x: touch.clientX, y: touch.clientY }
+    longPressTimer.current = window.setTimeout(() => {
+      if (longPressStart.current) {
+        setCtxMenu({ x: longPressStart.current.x, y: longPressStart.current.y, tabId: tab.id })
+        longPressStart.current = null
+      }
+    }, 500)
+  }
+
+  function moveLongPress(e: React.TouchEvent) {
+    if (!longPressStart.current || !longPressTimer.current) return
+    const touch = e.touches[0]
+    const dx = touch.clientX - longPressStart.current.x
+    const dy = touch.clientY - longPressStart.current.y
+    if (Math.sqrt(dx * dx + dy * dy) > 10) {
+      clearTimeout(longPressTimer.current)
+      longPressTimer.current = null
+      longPressStart.current = null
+    }
+  }
+
+  function endLongPress() {
+    if (longPressTimer.current) { clearTimeout(longPressTimer.current); longPressTimer.current = null }
+    longPressStart.current = null
+  }
+
+  function onContextMenu(e: React.MouseEvent, tab: Tab) {
+    e.preventDefault()
+    e.stopPropagation()
+    setCtxMenu({ x: e.clientX, y: e.clientY, tabId: tab.id })
+  }
+
+  const sortedTabs = [...tabs].sort((a, b) => {
+    const rank = (t: Tab) => (t.type === "sessions" ? 0 : t.pinned ? 1 : 2)
+    return rank(a) - rank(b)
+  })
+
   const tabList = (orientation: "row" | "col") => (
     <>
-      {tabs.map((t) => {
+      {sortedTabs.map((t) => {
         const active = t.id === activeId
         return (
           <div
             key={t.id}
-            className={`oc-tab ${active ? "active" : ""}`}
+            className={`oc-tab ${active ? "active" : ""} ${t.pinned ? "pinned" : ""}`}
             style={orientation === "col" ? undefined : { flex: "0 0 auto", maxWidth: 160 }}
             onClick={() => onActivate(t)}
+            onTouchStart={(e) => startLongPress(e, t)}
+            onTouchMove={moveLongPress}
+            onTouchEnd={endLongPress}
+            onContextMenu={(e) => onContextMenu(e, t)}
             role="button"
             tabIndex={0}
             title={t.title}
           >
             <span className="oc-tab-icon">{tabIcon(t.type)}</span>
             <span className="oc-tab-title">{t.title}</span>
-            <button
-              className="oc-tab-close"
-              aria-label="Close tab"
-              onClick={(e) => { e.stopPropagation(); onClose(t.id) }}
-            >
-              <IconClose width={12} height={12} />
-            </button>
+            {t.pinned ? (
+              <button
+                className="oc-tab-pin"
+                aria-label="Unpin"
+                onClick={(e) => { e.stopPropagation(); togglePin(t.id) }}
+              >
+                <IconPin width={12} height={12} />
+              </button>
+            ) : (
+              <button
+                className="oc-tab-close"
+                aria-label="Close tab"
+                onClick={(e) => { e.stopPropagation(); onClose(t.id) }}
+              >
+                <IconClose width={12} height={12} />
+              </button>
+            )}
           </div>
         )
       })}
     </>
   )
+
+  const ctxTab = ctxMenu ? tabs.find((t) => t.id === ctxMenu.tabId) : null
+  const ctxItems: MenuItem[] = []
+  if (ctxTab) {
+    if (ctxTab.type !== "sessions") {
+      ctxItems.push({ label: ctxTab.pinned ? "Unpin" : "Pin", onSelect: () => { togglePin(ctxTab.id); setCtxMenu(null) } })
+    }
+    ctxItems.push({ label: "Close others", onSelect: () => { closeOthers(ctxTab.id); setCtxMenu(null); const next = useTabsStore.getState().tabs.find((t) => t.id === useTabsStore.getState().activeId); if (next && next.path !== pathname) navigate(next.path) } })
+  }
 
   return (
     <div className="oc-app">
@@ -148,6 +234,40 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main className="oc-main">
         {children}
       </main>
+
+      {ctxMenu && ctxTab ? createPortal(
+        <div
+          ref={ctxMenuRef}
+          style={{
+            position: "fixed",
+            top: Math.min(ctxMenu.y, window.innerHeight - 100),
+            left: Math.min(ctxMenu.x, window.innerWidth - 200),
+            minWidth: 180,
+            background: "var(--oc-bg-element)",
+            border: "1px solid var(--oc-border)",
+            zIndex: 1000,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {ctxItems.map((it) => (
+            <button
+              key={it.label}
+              onClick={() => { setCtxMenu(null); it.onSelect() }}
+              style={{
+                display: "block",
+                width: "100%",
+                textAlign: "left",
+                padding: "var(--oc-space-2) var(--oc-space-3)",
+                color: it.danger ? "var(--oc-error)" : "var(--oc-text)",
+                borderBottom: "1px solid var(--oc-border)",
+              }}
+            >
+              {it.label}
+            </button>
+          ))}
+        </div>,
+        document.body,
+      ) : null}
     </div>
   )
 }

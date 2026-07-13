@@ -8,6 +8,7 @@ export interface Tab {
   type: TabType
   path: string
   title: string
+  pinned?: boolean
 }
 
 interface TabsStore {
@@ -15,6 +16,8 @@ interface TabsStore {
   activeId: string | null
   open: (tab: { type: TabType; path: string; title: string; id?: string }) => string
   close: (id: string) => void
+  closeOthers: (exceptId: string) => void
+  togglePin: (id: string) => void
   setActive: (id: string) => void
   updateActive: (patch: Partial<Tab>) => void
   updateByPath: (path: string, patch: Partial<Tab>) => void
@@ -102,6 +105,26 @@ export const useTabsStore = create<TabsStore>((set, get) => ({
     }
     const state = { tabs: finalTabs, activeId: nextActive }
     set(state); persist(state)
+  },
+  closeOthers: (exceptId) => {
+    const { tabs, activeId } = get()
+    const keep = tabs.filter((t) => t.id === exceptId || t.pinned || t.type === "sessions")
+    if (keep.length === tabs.length) return
+    let nextActive = activeId
+    if (!keep.some((t) => t.id === activeId)) nextActive = exceptId
+    const state = { tabs: keep, activeId: nextActive }
+    set(state); persist(state)
+  },
+  togglePin: (id) => {
+    const tabs = get().tabs.map((t) => (t.id === id ? { ...t, pinned: !t.pinned } : t))
+    const rank = (t: Tab) => (t.type === "sessions" ? 0 : t.pinned ? 1 : 2)
+    const sorted = [...tabs].sort((a, b) => {
+      const d = rank(a) - rank(b)
+      if (d !== 0) return d
+      return tabs.indexOf(a) - tabs.indexOf(b)
+    })
+    const state = { tabs: sorted }
+    set(state); persist({ ...state, activeId: get().activeId })
   },
   setActive: (id) => {
     if (get().activeId === id) return

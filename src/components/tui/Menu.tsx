@@ -70,7 +70,8 @@ export function Menu({ trigger, items, placement = "bottom" }: { trigger: ReactN
                 <button
                   key={it.label}
                   disabled={it.disabled}
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.stopPropagation()
                     setOpen(false)
                     if (!it.disabled) it.onSelect()
                   }}
