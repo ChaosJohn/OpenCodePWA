@@ -38,6 +38,42 @@ function ConnectionGate({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
+function ViewportHeight() {
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!vv) return
+    function apply() {
+      const kb = Math.max(0, window.innerHeight - vv!.height)
+      const adjusted = window.innerHeight - (kb * 1 / 8)
+      document.documentElement.style.height = `${adjusted}px`
+    }
+    function applyRetry() {
+      apply()
+      let last = vv!.height
+      let n = 0
+      const tick = () => {
+        const h = vv!.height
+        if (h !== last) { last = h; apply() }
+        if (n++ < 30) requestAnimationFrame(tick)
+      }
+      tick()
+    }
+    vv.addEventListener("resize", apply)
+    vv.addEventListener("scroll", apply)
+    document.addEventListener("focusin", applyRetry)
+    document.addEventListener("focusout", applyRetry)
+    apply()
+    return () => {
+      vv.removeEventListener("resize", apply)
+      vv.removeEventListener("scroll", apply)
+      document.removeEventListener("focusin", applyRetry)
+      document.removeEventListener("focusout", applyRetry)
+      document.documentElement.style.height = ""
+    }
+  }, [])
+  return null
+}
+
 export function App() {
   useEffect(() => {
     subscribeSessionStore()
@@ -47,6 +83,7 @@ export function App() {
   }, [])
   return (
     <>
+      <ViewportHeight />
       <SettingsVars />
       <Routes>
         <Route path="/setup" element={<SetupScreen />} />

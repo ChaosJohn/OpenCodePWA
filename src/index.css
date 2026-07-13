@@ -58,6 +58,10 @@ body,
 }
 
 html {
+  height: var(--oc-vh, 100dvh);
+}
+
+html {
   background: var(--oc-bg);
   color: var(--oc-text);
   font-family: var(--oc-mono);

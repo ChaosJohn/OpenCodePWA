@@ -252,7 +252,7 @@ export function ChatScreen() {
               void onSend()
             }
           }}
-          placeholder={enterToSend ? "Message the agent…  (Enter to send, Shift+Enter for newline)" : "Message the agent…  (Ctrl/Cmd+Enter to send)"}
+          placeholder={enterToSend ? "Message… (Enter to send)" : "Message… (Ctrl/⌘+Enter to send)"}
           disabled={!api}
           rows={2}
         />
