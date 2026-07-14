@@ -11,14 +11,21 @@ export interface MenuItem {
 
 export function Menu({ trigger, items, placement = "bottom" }: { trigger: ReactNode; items: MenuItem[]; placement?: "bottom" | "top" }) {
   const [open, setOpen] = useState(false)
-  const [pos, setPos] = useState<{ top: number; right: number } | null>(null)
+  const [pos, setPos] = useState<{ top: number; left: number; flipUp: boolean } | null>(null)
   const btnRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
     if (!open || !btnRef.current) return
     const r = btnRef.current.getBoundingClientRect()
-    setPos({ top: placement === "bottom" ? r.bottom + 2 : r.top - 2, right: window.innerWidth - r.right })
+    const menuH = menuRef.current?.offsetHeight ?? 160
+    const spaceAbove = r.top
+    const spaceBelow = window.innerHeight - r.bottom
+    const wantUp = placement === "top"
+    const flipUp = wantUp ? true : spaceBelow < menuH + 4 && spaceAbove > spaceBelow
+    const top = flipUp ? Math.max(2, r.top - menuH - 2) : r.bottom + 2
+    const left = Math.min(r.left, window.innerWidth - 200)
+    setPos({ top, left, flipUp })
   }, [open, placement])
 
   useEffect(() => {
@@ -58,8 +65,7 @@ export function Menu({ trigger, items, placement = "bottom" }: { trigger: ReactN
               style={{
                 position: "fixed",
                 top: pos.top,
-                right: pos.right,
-                transform: placement === "top" ? "translateY(-100%)" : "none",
+                left: pos.left,
                 minWidth: 180,
                 background: "var(--oc-bg-element)",
                 border: "1px solid var(--oc-border)",

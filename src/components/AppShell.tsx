@@ -222,7 +222,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {workspace ?? "(global)"}
           </div>
           <div style={{ marginTop: 4 }}>
-            <Menu trigger={<><IconPlus width={14} height={14} /> New</>} items={plusItems} placement="top" />
+            <Menu trigger={<IconPlus width={14} height={14} />} items={plusItems} placement="top" />
           </div>
         </div>
       </aside>
